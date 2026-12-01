@@ -104,7 +104,9 @@ void main() {
     final c = catalog();
     final notely = (await c.listApps()).single;
     final found = await c.findLeftovers(notely);
-    String rel(String path) => p.relative(path, from: sandbox.path);
+    // Compare with '/' on every platform; Windows returns '\\' separators.
+    String rel(String path) =>
+        p.split(p.relative(path, from: sandbox.path)).join('/');
     final byPath = {for (final l in found) rel(l.path): l};
 
     expect(
