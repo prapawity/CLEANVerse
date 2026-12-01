@@ -113,8 +113,8 @@ class _DeveloperPageState extends State<DeveloperPage> {
           const PageHeader(
             title: 'Developer',
             subtitle:
-                'Pro tools: project dependencies, build output, tool caches, Docker and '
-                'package-manager commands. Nothing is selected until you choose.',
+                'Find project dependencies and build output, then choose what to review. '
+                'Nothing is selected automatically.',
           ),
           if (scanning)
             ScanProgressPanel(model: model)
@@ -162,13 +162,13 @@ class _DeveloperPageState extends State<DeveloperPage> {
             ..._folderSection(
               _DevSection.projects,
               'Project folders',
-              'Dependencies and build output inside your projects. Source files are never listed.',
+              'Dependencies and build output identified by a project marker. Review each folder before cleaning.',
               projects,
             ),
             ..._folderSection(
               _DevSection.tools,
               'Tool caches',
-              'Shared caches found by the scan. Tools download or rebuild them when needed.',
+              'Shared locations may affect multiple projects. Use the tool-specific actions below.',
               tools,
               footer: DeveloperQuickCheck(
                 enabled: desktopScanSupported && !model.busy,
@@ -272,6 +272,14 @@ class _DeveloperPageState extends State<DeveloperPage> {
         (query.isNotEmpty && items.isNotEmpty) || _isOpen(id, items.length);
     final bytes = items.fold<int>(0, (s, f) => s + f.logicalBytes);
     final shown = math.min(items.length, _limit(id));
+    final unselected = items
+        .where(
+          (folder) =>
+              model.canSelectCleanupCandidate(folder) &&
+              !model.isCleanupSelected(folder.path),
+        )
+        .map((folder) => folder.path)
+        .toList();
     return [
       SliverToBoxAdapter(
         child: _SectionHeader(
@@ -283,6 +291,33 @@ class _DeveloperPageState extends State<DeveloperPage> {
         ),
       ),
       if (open) ...[
+        if (id == _DevSection.projects && items.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Wrap(
+              spacing: CvSpace.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: model.busy || unselected.isEmpty
+                      ? null
+                      : () => model.selectCleanupCandidates(unselected, true),
+                  child: Text(
+                    'Select ${plural(unselected.length, 'matching folder')}',
+                  ),
+                ),
+                TextButton(
+                  onPressed: model.busy || model.selectedCleanupCount == 0
+                      ? null
+                      : model.clearCleanupSelection,
+                  child: Text('Clear all (${model.selectedCleanupCount})'),
+                ),
+                const Text(
+                  'Includes matches beyond the visible page.',
+                  style: TextStyle(color: CvColors.muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
         if (items.isEmpty)
           const SliverToBoxAdapter(
             child: Padding(
@@ -299,11 +334,12 @@ class _DeveloperPageState extends State<DeveloperPage> {
             final folder = items[i];
             return _DevFolderRow(
               folder: folder,
+              scopeEligible: model.canSelectCleanupCandidate(folder),
               activity: folder.projectMarker == null
                   ? null
                   : gitGuard.inspect(folder.projectMarker!),
               selected: model.isCleanupSelected(folder.path),
-              onSelected: model.busy
+              onSelected: model.busy || !model.canSelectCleanupCandidate(folder)
                   ? null
                   : (v) => model.selectCleanupCandidate(folder.path, v),
             );
@@ -359,11 +395,22 @@ class _ScanPrompt extends StatelessWidget {
             style: TextStyle(color: CvColors.muted),
           ),
           const SizedBox(height: CvSpace.md),
-          FilledButton(
-            onPressed: !desktopScanSupported || model.busy || home == null
-                ? null
-                : model.startDefault,
-            child: const Text('Scan home folder'),
+          Wrap(
+            spacing: CvSpace.sm,
+            children: [
+              FilledButton(
+                onPressed: !desktopScanSupported || model.busy || home == null
+                    ? null
+                    : model.startDefault,
+                child: const Text('Scan home folder'),
+              ),
+              OutlinedButton(
+                onPressed: !desktopScanSupported || model.busy
+                    ? null
+                    : model.startDeveloper,
+                child: const Text('Choose project folder…'),
+              ),
+            ],
           ),
           if (model.error != null)
             Padding(
@@ -399,18 +446,31 @@ class _ScanSummary extends StatelessWidget {
             style: const TextStyle(color: CvColors.muted),
           ),
           if (model.root != null) PathLine(model.root!, prefix: 'Scanned '),
+          if (result.cancelled || result.skipped > 0)
+            Callout(
+              'Scan incomplete: ${result.skipped} items were skipped'
+              '${result.cancelled ? ' and the scan was stopped' : ''}. '
+              'Some folders or sizes may be missing.',
+              tone: CalloutTone.caution,
+            ),
           const SizedBox(height: CvSpace.xs),
           const Text(
-            'Sizes are logical bytes scanned, may be incomplete and are not '
+            'Sizes are logical bytes scanned, may overlap and are not '
             'reclaimable-space estimates. The scan lists up to 200 folders.',
             style: TextStyle(color: CvColors.muted, fontSize: 12),
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: model.busy ? null : model.rescan,
-              child: const Text('Scan again'),
-            ),
+          Wrap(
+            spacing: CvSpace.sm,
+            children: [
+              TextButton(
+                onPressed: model.busy ? null : model.rescan,
+                child: const Text('Scan again'),
+              ),
+              TextButton(
+                onPressed: model.busy ? null : model.startDeveloper,
+                child: const Text('Choose project folder…'),
+              ),
+            ],
           ),
         ],
       ),
@@ -492,11 +552,13 @@ class _DevFolderRow extends StatelessWidget {
     required this.folder,
     required this.selected,
     required this.onSelected,
+    required this.scopeEligible,
     this.activity,
   });
   final DevFolder folder;
   final bool selected;
   final ValueChanged<bool>? onSelected;
+  final bool scopeEligible;
   final Future<ProjectActivity>? activity;
 
   @override
@@ -531,7 +593,7 @@ class _DevFolderRow extends StatelessWidget {
                     PathLine(folder.path),
                     if (folder.projectMarker != null)
                       Text(
-                        'Project marker: ${folder.projectMarker}',
+                        'Project: ${p.basename(p.dirname(folder.projectMarker!))} · Marker: ${p.basename(folder.projectMarker!)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: muted,
@@ -572,6 +634,25 @@ class _DevFolderRow extends StatelessWidget {
                           );
                         },
                       ),
+                    if (folder.projectMarker == null)
+                      const Text(
+                        'Shared cache: not available for project cleanup.',
+                        style: muted,
+                      )
+                    else if (folder.fileIdentity == null)
+                      const Text(
+                        'Cleanup is available only on the macOS home volume when folder identity can be verified.',
+                        style: muted,
+                      ),
+                    if (folder.projectMarker != null &&
+                        folder.cleanupEligible &&
+                        !scopeEligible)
+                      const Text(
+                        'Choose a parent project folder as the scan scope to clean this item.',
+                        style: muted,
+                      ),
+                    if (folder.projectMarker != null)
+                      Text(_restoreHint(folder), style: muted),
                     Text(
                       folder.note,
                       maxLines: 2,
@@ -599,65 +680,160 @@ String? _activityText(ProjectActivity? a, DateTime now) {
   final parts = [
     if (a.uncommitted > 0) 'Uncommitted changes (${a.uncommitted})',
     if (a.recentlyActive(now)) 'Active in the last 7 days',
-    if (a.isGitRepo && a.uncommitted == 0 && !a.recentlyActive(now))
+    if (a.isGitRepo &&
+        a.statusChecked &&
+        a.uncommitted == 0 &&
+        !a.recentlyActive(now))
       'Git clean',
+    if (a.isGitRepo && !a.statusChecked) 'Git status unavailable',
     if (!a.isGitRepo && a.gitAvailable && !a.recentlyActive(now)) 'Not in git',
   ];
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
-/// Confirms and removes the selected developer folders, then rescans.
+String _restoreHint(DevFolder folder) {
+  return switch (p.basename(folder.path)) {
+    'node_modules' => 'Restore with your project’s package manager. Network or private registry access may be needed.',
+    '.dart_tool' => 'Run flutter pub get for a Flutter project or dart pub get for a Dart project.',
+    'Pods' => 'Run pod install in the folder containing the Podfile.',
+    'target' =>
+      'Run cargo build in the Rust project to regenerate build output.',
+    '.build' =>
+      'Run swift build in the Swift package to regenerate build output.',
+    _ => 'The tool may need to recreate this folder on its next run.',
+  };
+}
+
+/// Recheck the scan snapshot before handing a project folder to Trash.
+Future<String?> developerCleanupProblem(
+  CleanupCandidate candidate,
+  String scope,
+) async {
+  final marker = candidate.projectMarker;
+  if (marker == null ||
+      candidate.modified == null ||
+      candidate.fileIdentity == null) {
+    return 'Project identity or scan metadata is unavailable. Scan again.';
+  }
+  try {
+    final root = p.normalize(p.absolute(scope));
+    final path = p.normalize(p.absolute(candidate.path));
+    if (!p.isWithin(root, path)) return 'Folder is outside the scan scope.';
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return 'Folder is missing or is a link.';
+    }
+    final realRoot = await Directory(root).resolveSymbolicLinks();
+    final realPath = await Directory(path).resolveSymbolicLinks();
+    if (!p.equals(
+      p.normalize(realPath),
+      p.normalize(p.join(realRoot, p.relative(path, from: root))),
+    )) {
+      return 'A path within the scan scope is a link or has changed.';
+    }
+    final identity = await developerFolderIdentity(path);
+    if (identity == null || identity != candidate.fileIdentity) {
+      return 'Folder identity changed or could not be verified. Scan again.';
+    }
+    final stat = await Directory(path).stat();
+    if (stat.modified != candidate.modified) {
+      return 'Folder changed since the scan. Scan again.';
+    }
+    final current = await classifyDevFolder(path);
+    if (current?.projectMarker == null ||
+        !p.equals(current!.projectMarker!, marker) ||
+        current.category != candidate.category) {
+      return 'The project marker or folder classification changed. Scan again.';
+    }
+    return null;
+  } on FileSystemException {
+    return 'Could not verify the folder. Scan again and check access.';
+  }
+}
+
+List<RemovalItem> _projectRemovalItems(CleanupPlan plan) => [
+  for (final c in plan.candidates.where((c) => c.projectMarker != null))
+    RemovalItem(
+      path: c.path,
+      label: '${p.basename(p.dirname(c.projectMarker!))} · ${c.category}',
+      bytes: c.logicalBytes,
+      recommended: RemovalMode.trash,
+      allowedRoot: plan.scope,
+    ),
+];
+
+/// Recheck each reviewed item and use only a recoverable Trash backend.
+Future<List<RemovalOutcome>> executeDeveloperCleanup(
+  CleanupPlan plan, {
+  TrashBackend? trash,
+}) async {
+  final candidates = plan.candidates
+      .where((c) => c.projectMarker != null)
+      .toList();
+  final items = _projectRemovalItems(plan);
+  final results = <RemovalOutcome>[];
+  for (var i = 0; i < candidates.length; i++) {
+    final problem = await developerCleanupProblem(candidates[i], plan.scope);
+    if (problem != null) {
+      results.add(
+        RemovalOutcome(
+          items[i],
+          RemovalStatus.skipped,
+          RemovalMode.trash,
+          message: problem,
+        ),
+      );
+    } else {
+      results.addAll(
+        await executeRemoval(
+          [items[i]],
+          override: RemovalMode.trash,
+          trash: trash,
+        ),
+      );
+    }
+  }
+  return results;
+}
+
+/// Confirms and moves reviewed project folders to Trash, then rescans.
 Future<void> cleanDeveloperSelection(
   BuildContext context,
   FolderScanViewModel model,
   CleanupPlan plan,
 ) async {
-  final items = [
-    for (final c in plan.candidates)
-      RemovalItem(
-        path: c.path,
-        label: c.category,
-        bytes: c.logicalBytes,
-        // Project dependencies go to the bin; shared tool caches that can be
-        // downloaded again are deleted; possibly unique data goes to the bin.
-        recommended:
-            c.projectMarker == null &&
-                c.risk != CleanupRisk.potentiallyImportant
-            ? RemovalMode.permanent
-            : RemovalMode.trash,
-        allowedRoot: plan.scope,
-      ),
-  ];
+  final candidates = plan.candidates
+      .where((c) => c.projectMarker != null)
+      .toList();
+  final items = _projectRemovalItems(plan);
+  if (items.isEmpty) return;
   final now = DateTime.now();
   final attention = <String>[];
-  for (final c in plan.candidates) {
-    final marker = c.projectMarker;
-    if (marker == null) continue;
-    final activity = await gitGuard.inspect(marker);
+  gitGuard.clear();
+  for (final c in candidates) {
+    final activity = await gitGuard.inspect(c.projectMarker!);
     if (activity.needsAttention(now)) {
-      attention.add(
-        '${p.basename(activity.projectDir)}'
-        '${activity.uncommitted > 0 ? ' (${activity.uncommitted} uncommitted)' : ' (recently active)'}',
-      );
+      attention.add(p.basename(activity.projectDir));
     }
   }
   if (!context.mounted) return;
   final outcomes = await runRemovalFlow(
     context,
-    title: 'Clean developer folders',
+    title: 'Review project cleanup',
     items: items,
+    allowModeChoice: false,
     warnings: [
       if (plan.partial) 'The scan was incomplete; sizes may be inaccurate.',
       if (attention.isNotEmpty)
-        'Projects in active use: ${attention.join(', ')}. Their source files are not '
-            'touched, but you will need to reinstall dependencies or rebuild before working on them.',
-      'Stop running builds, dev servers and IDE indexing first. Projects need '
-          'their dependencies installed again (for example npm install or flutter pub get).',
-      if (plan.candidates.any(
-        (c) => c.risk == CleanupRisk.potentiallyImportant,
-      ))
-        'Some items may contain data that cannot be recreated.',
+        'Recently changed projects: ${attention.join(', ')}.',
+      'Preview checks basic paths only; project verification runs again when cleaning.',
+      'Close builds, dev servers and IDEs first. Running processes are not detected. '
+          'Installed files may contain local edits; reinstalling may require network access, '
+          'private registry credentials or unavailable package versions.',
+      'Cloud-synced folders may sync this change to other devices. Trash recovery '
+          'depends on the platform and volume; no permanent-delete fallback is used.',
     ],
+    execute: (_) => executeDeveloperCleanup(plan),
   );
   if (outcomes != null) {
     gitGuard.clear();

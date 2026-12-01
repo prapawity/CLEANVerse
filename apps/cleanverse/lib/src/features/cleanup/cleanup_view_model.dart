@@ -42,10 +42,18 @@ class CleanupViewModel extends ChangeNotifier {
 
   bool get busy => scanning || cleaning;
   bool _stopScan = false;
+  bool get stoppingScan => scanning && _stopScan;
+  bool scanIncomplete = false;
+  int scanLocationsDone = 0;
+  int scanLocationsTotal = 0;
+  int scanFilesInLocation = 0;
 
   /// Stops measuring further locations; what was measured is kept.
   void cancelScan() {
-    if (scanning) _stopScan = true;
+    if (scanning && !_stopScan) {
+      _stopScan = true;
+      _notify();
+    }
   }
 
   bool isSelected(MeasuredJunk junk) => _selected.contains(junk.target.path);
@@ -77,35 +85,50 @@ class CleanupViewModel extends ChangeNotifier {
     if (busy) return;
     scanning = true;
     _stopScan = false;
+    scanIncomplete = false;
+    scanLocationsDone = 0;
+    scanLocationsTotal = 0;
+    scanFilesInLocation = 0;
     error = null;
     if (!keepOutcomes) lastOutcomes = null;
     _selected.clear();
+    found = [];
     _notify();
     try {
       final targets = await loader();
-      final measured = await Future.wait(
-        targets.map((target) async {
-          if (_stopScan) return null;
-          final type = await FileSystemEntity.type(
-            target.path,
-            followLinks: false,
-          );
-          if (type != FileSystemEntityType.directory || _stopScan) return null;
+      scanLocationsTotal = targets.length;
+      _notify();
+      final ignored = activeIgnoreList;
+      for (final target in targets) {
+        if (_stopScan || _disposed) break;
+        scanFilesInLocation = 0;
+        final type = await FileSystemEntity.type(
+          target.path,
+          followLinks: false,
+        );
+        if (type == FileSystemEntityType.directory && !_stopScan) {
           final bytes = await measureBytes(
             target.path,
             skipNames: target.keepNames,
+            cancelled: () => _stopScan || _disposed,
+            onProgress: (files) {
+              scanFilesInLocation = files;
+              _notify();
+            },
           );
-          return bytes == 0 ? null : MeasuredJunk(target, bytes);
-        }),
-      );
-      final ignored = activeIgnoreList;
-      found = [
-        for (final junk in measured)
-          if (junk != null && !(ignored?.covers(junk.target.path) ?? false))
-            junk,
-      ]..sort((a, b) => b.bytes.compareTo(a.bytes));
+          if (_stopScan || _disposed) break;
+          if (bytes > 0 && !(ignored?.covers(target.path) ?? false)) {
+            found = [...found!, MeasuredJunk(target, bytes)]
+              ..sort((a, b) => b.bytes.compareTo(a.bytes));
+          }
+        }
+        scanLocationsDone++;
+        _notify();
+      }
+      scanIncomplete = _stopScan;
     } catch (_) {
-      error = 'Could not check junk locations. Try again.';
+      scanIncomplete = true;
+      error = 'Could not check every junk location. Try again.';
     } finally {
       scanning = false;
       _notify();
@@ -168,8 +191,6 @@ class CleanupViewModel extends ChangeNotifier {
       cleaning = false;
       _selected.clear();
       _notify();
-      // Re-measure so the list reflects what is left.
-      if (!_disposed) await scan(keepOutcomes: true);
     }
   }
 

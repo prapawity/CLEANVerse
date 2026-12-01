@@ -15,6 +15,7 @@ class ProjectActivity {
     this.lastCommit,
     this.markerModified,
     this.gitAvailable = true,
+    this.statusChecked = false,
   });
   final String projectDir;
   final bool isGitRepo;
@@ -25,6 +26,7 @@ class ProjectActivity {
   final DateTime? lastCommit;
   final DateTime? markerModified;
   final bool gitAvailable;
+  final bool statusChecked;
 
   DateTime? get lastActivity => [lastCommit, markerModified]
       .whereType<DateTime>()
@@ -99,6 +101,7 @@ class GitGuard {
       return ProjectActivity(
         projectDir: dir,
         isGitRepo: true,
+        statusChecked: status.exitCode == 0,
         uncommitted: status.exitCode == 0 ? changed : 0,
         lastCommit: DateTime.tryParse('${log.stdout}'.trim()),
         markerModified: markerModified,

@@ -93,6 +93,21 @@ void main() {
     expect(outcomes.single.freedBytes, 0);
   });
 
+  test('a missing Trash backend result is reported as a failure', () async {
+    final f = await file('docs/not-reported', 4);
+    final outcomes = await executeRemoval([
+      RemovalItem(
+        path: f.path,
+        label: 'not reported',
+        bytes: 4,
+        recommended: RemovalMode.trash,
+        allowedRoot: sandbox.path,
+      ),
+    ], trash: SilentTrash());
+    expect(outcomes.single.status, RemovalStatus.failed);
+    expect(await f.exists(), isTrue);
+  });
+
   test('items outside the reviewed location are skipped', () async {
     final f = await file('other/secret.txt', 5);
     final outcomes = await executeRemoval([
@@ -268,4 +283,9 @@ void main() {
     await log.clear();
     expect(await log.read(), isEmpty);
   });
+}
+
+class SilentTrash implements TrashBackend {
+  @override
+  Future<Map<String, String?>> moveToTrash(List<String> paths) async => {};
 }

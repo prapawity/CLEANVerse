@@ -1,14 +1,14 @@
 # Product definition
 
-Status: 2026-11-21. The Python desktop app and Flutter read-only desktop scan are early prototypes. Mobile scanning and Flutter removal are not implemented.
+Status: updated 2026-11-30. The Python app and Flutter desktop application are experimental prototypes. Flutter contains user-confirmed removal paths; their presence is not evidence that the release safety gate is complete. Mobile scanning is not implemented.
 
 ## Purpose
 
-CLEANVerse helps everyday users understand and organize storage on personal devices. The product family targets Windows, macOS, Linux, Android, and iOS. It is local-first and does not promise identical capabilities across platforms.
+CLEANVerse helps users understand and organize storage on personal devices, with a primary focus on developers reviewing and cleaning project dependencies and generated artifacts. The product family targets Windows, macOS, Linux, Android, and iOS. It is local-first and does not promise identical capabilities across platforms.
 
 ## First milestone
 
-Build a read-only Flutter vertical slice: choose permitted content, scan, show large files and exact duplicate candidates, explain scope and incomplete results, and cancel. Desktop folder scanning and mobile media/document access need separate adapters. Do not delete files in this milestone. Clearly identify unsupported operations.
+Build a read-only Flutter vertical slice: choose permitted content, scan, show large files and exact duplicate candidates, explain scope and incomplete results, and cancel. Desktop folder scanning and mobile media/document access need separate adapters. This initial scan milestone is read-only. The experimental desktop UI also contains separate user-confirmed removal flows; they require the safety gate before release. Clearly identify unsupported operations.
 
 ## Later milestones
 

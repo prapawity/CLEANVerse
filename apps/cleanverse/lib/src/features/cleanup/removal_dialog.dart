@@ -70,8 +70,9 @@ Future<({RemovalMode? override, bool dryRun})?> confirmRemoval(
                         const SizedBox(height: CvSpace.md),
                         if (!allowModeChoice)
                           Text(
-                            'Everything is moved to the $bin, so you can put it back. '
-                            'Space is freed after you empty the $bin.',
+                            'Selected items will be moved to the $bin where supported. '
+                            'Recovery depends on the volume and system settings. '
+                            'Space may not be freed until the $bin is emptied.',
                           )
                         else
                           RadioGroup<ModeChoice>(
@@ -217,9 +218,9 @@ Future<void> showRemovalResults(
 ) {
   final bin = trashName();
   final freed = outcomes.fold<int>(0, (s, o) => s + o.freedBytes);
-  final trashed = outcomes
-      .where((o) => o.status == RemovalStatus.movedToTrash)
-      .fold<int>(0, (s, o) => s + o.item.bytes);
+  final moved = outcomes.where((o) => o.status == RemovalStatus.movedToTrash);
+  final trashed = moved.fold<int>(0, (s, o) => s + o.item.bytes);
+  final removed = outcomes.where((o) => o.status == RemovalStatus.removed);
   final problems = outcomes
       .where(
         (o) =>
@@ -229,10 +230,11 @@ Future<void> showRemovalResults(
       )
       .length;
   String statusLabel(RemovalOutcome o) => switch (o.status) {
-    RemovalStatus.removed => 'Deleted · ${formatBytes(o.freedBytes)} freed',
+    RemovalStatus.removed =>
+      'Deleted · ${formatBytes(o.freedBytes)} logical bytes',
     RemovalStatus.movedToTrash => 'Moved to $bin',
     RemovalStatus.partial =>
-      'Partly cleaned · ${formatBytes(o.freedBytes)} freed',
+      'Partly cleaned · ${formatBytes(o.freedBytes)} logical bytes removed',
     RemovalStatus.skipped => 'Skipped',
     RemovalStatus.failed => 'Not cleaned',
     RemovalStatus.previewed => 'Would be cleaned',
@@ -265,19 +267,28 @@ Future<void> showRemovalResults(
                 )
               else
                 Text(
-                  '${formatBytes(freed)} freed now',
+                  moved.isNotEmpty
+                      ? '${plural(moved.length, 'item')} moved to $bin'
+                      : removed.isNotEmpty
+                      ? '${plural(removed.length, 'item')} deleted'
+                      : 'No items cleaned',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-              if (trashed > 0)
+              if (freed > 0)
                 Text(
-                  '${formatBytes(trashed)} moved to the $bin. Empty it to free that space.',
+                  '${formatBytes(freed)} logical bytes removed permanently.',
+                ),
+              if (moved.isNotEmpty)
+                Text(
+                  '${formatBytes(trashed)} observed in items moved to the $bin. '
+                  'This is not a measurement of space freed.',
                   style: const TextStyle(color: CvColors.muted),
                 ),
               if (problems > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: CvSpace.sm),
                   child: Callout(
-                    '${plural(problems, 'item')} could not be fully cleaned. Files in use are left alone.',
+                    '${plural(problems, 'item')} could not be fully cleaned. See details below.',
                     tone: CalloutTone.caution,
                   ),
                 ),

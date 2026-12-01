@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 class FakeFolderScanner implements FolderScanner {
   int scans = 0;
   final paths = <String>[];
+  final developerOptions = <bool>[];
   @override
   Future<FolderScanResult> scan(
     String path,
@@ -36,6 +37,7 @@ class FakeFolderScanner implements FolderScanner {
   }) async {
     scans++;
     paths.add(path);
+    developerOptions.add(findDevFolders);
     return FolderScanResult(
       [
         LargeFile(
@@ -59,12 +61,14 @@ class FakeFolderScanner implements FolderScanner {
             ]
           : const [],
       devFolders: findDevFolders
-          ? const [
+          ? [
               DevFolder(
                 'chosen/project/node_modules',
                 'Node.js dependencies',
                 'Review before cleanup.',
                 projectMarker: 'chosen/project/package.json',
+                modified: DateTime(2020),
+                fileIdentity: '1:2',
               ),
               DevFolder(
                 'chosen/cache',
@@ -345,7 +349,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final model = FolderScanViewModel(
-      FakeFolderScanner(),
+      _OldSmallFileScanner(),
       () async => 'chosen',
     );
     addTearDown(model.dispose);
@@ -365,12 +369,22 @@ void main() {
     );
     expect(find.text('chosen/example.txt'), findsOneWidget);
     expect(find.text('chosen/movie.mp4'), findsOneWidget);
+    expect(find.text('chosen/old-notes.txt'), findsOneWidget);
+    // The filters sit in a horizontal scroller; bring each into view so the
+    // tap really lands on it.
+    await tester.ensureVisible(find.text('50 MiB+'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('50 MiB+'));
     await tester.pumpAndSettle();
-    expect(find.text('chosen/example.txt'), findsNothing);
     expect(find.text('chosen/movie.mp4'), findsOneWidget);
+    expect(find.text('chosen/example.txt'), findsNothing);
+    expect(find.text('chosen/old-notes.txt'), findsNothing);
+    await tester.ensureVisible(find.text('Older than a year'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Older than a year'));
     await tester.pumpAndSettle();
+    // Small but old: only the age filter shows it.
+    expect(find.text('chosen/old-notes.txt'), findsOneWidget);
     expect(find.text('chosen/movie.mp4'), findsOneWidget);
     expect(find.text('chosen/example.txt'), findsNothing);
   });
@@ -389,6 +403,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Holiday video.mp4'), findsOneWidget);
     expect(find.text('These are not files from your device.'), findsOneWidget);
+  });
+
+  testWidgets('choosing a project root includes developer discovery', (
+    tester,
+  ) async {
+    final scanner = FakeFolderScanner();
+    await pumpApp(tester, scanner);
+    await tester.tap(find.text('Choose another folder…'));
+    await tester.pumpAndSettle();
+    expect(scanner.paths, ['chosen']);
+    expect(scanner.developerOptions, [true]);
+    expect(find.text('Developer storage'), findsOneWidget);
   });
 
   testWidgets('opt-in matching shows groups without removal controls', (
@@ -426,7 +452,7 @@ void main() {
     expect(find.text('Tool caches · 1'), findsOneWidget);
     expect(find.textContaining('Node.js dependencies'), findsWidgets);
     expect(
-      find.text('Project marker: chosen/project/package.json'),
+      find.text('Project: project · Marker: package.json'),
       findsOneWidget,
     );
     expect(
@@ -449,12 +475,34 @@ void main() {
     expect(find.textContaining('1 folder selected'), findsOneWidget);
     await tester.tap(find.text('Review and clean…'));
     await tester.pumpAndSettle();
-    expect(find.text('Clean developer folders'), findsOneWidget);
-    expect(find.text('Recommended for each item'), findsOneWidget);
+    expect(find.text('Review project cleanup'), findsOneWidget);
+    expect(find.text('Recommended for each item'), findsNothing);
+    expect(find.text('Delete everything permanently'), findsNothing);
     // Cancelling removes nothing.
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Clean developer folders'), findsNothing);
+    expect(find.text('Review project cleanup'), findsNothing);
+  });
+
+  testWidgets('project batch selection is explicit and can be cleared', (
+    tester,
+  ) async {
+    final model = FolderScanViewModel(
+      FakeFolderScanner(),
+      () async => 'chosen',
+    );
+    addTearDown(model.dispose);
+    await model.startDeveloper();
+    await pumpPage(tester, DeveloperPage(model: model, onNavigate: (_) {}));
+    expect(model.selectedCleanupCount, 0);
+    expect(find.text('Select 1 matching folder'), findsOneWidget);
+    await tester.tap(find.text('Select 1 matching folder'));
+    await tester.pumpAndSettle();
+    expect(model.selectedCleanupCount, 1);
+    expect(find.text('Clear all (1)'), findsOneWidget);
+    await tester.tap(find.text('Clear all (1)'));
+    await tester.pumpAndSettle();
+    expect(model.selectedCleanupCount, 0);
   });
 
   testWidgets('clean up checks automatically and selects nothing', (
@@ -548,4 +596,31 @@ void main() {
     expect(find.textContaining('Scan to see'), findsOneWidget);
     expect(find.text('Your files'), findsNothing);
   });
+}
+
+/// Adds a small file older than a year, so the size and age filters give
+/// different lists.
+class _OldSmallFileScanner extends FakeFolderScanner {
+  @override
+  Future<FolderScanResult> scan(
+    String path,
+    bool Function() cancelled, {
+    List<String> exclusions = const [],
+    bool findDuplicates = false,
+    bool findDevFolders = false,
+    void Function(ScanProgress)? onProgress,
+    void Function(FolderScanResult partial)? onPartial,
+  }) async {
+    final base = await super.scan(path, cancelled);
+    return FolderScanResult(
+      [
+        ...base.files,
+        LargeFile('chosen/old-notes.txt', 1024, modified: DateTime(2021, 3, 1)),
+      ],
+      base.skipped,
+      base.cancelled,
+      filesSeen: base.filesSeen + 1,
+      totalBytes: base.totalBytes + 1024,
+    );
+  }
 }

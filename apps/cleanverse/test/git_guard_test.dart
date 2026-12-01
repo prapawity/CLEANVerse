@@ -48,6 +48,19 @@ void main() {
     expect(a.recentlyActive(now), isTrue);
   });
 
+  test('failed git status is not considered checked', () async {
+    final guard = GitGuard(
+      git: (args, dir) async => switch (args.first) {
+        'rev-parse' => ProcessResult(1, 0, 'true\n', ''),
+        'status' => ProcessResult(1, 1, '', 'failed'),
+        _ => ProcessResult(1, 0, '2020-01-01T00:00:00+00:00\n', ''),
+      },
+    );
+    final activity = await guard.inspect('/nowhere/app/package.json');
+    expect(activity.isGitRepo, isTrue);
+    expect(activity.statusChecked, isFalse);
+  });
+
   test('missing git is not treated as a repository', () async {
     final guard = GitGuard(
       git: (args, dir) async => throw const ProcessException('git', []),

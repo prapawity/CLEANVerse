@@ -84,7 +84,7 @@ enum JunkSort { size, name, safest, riskiest }
 
 class _CleanupPageState extends State<CleanupPage> {
   CleanupViewModel get model => widget.model;
-  bool _review = false;
+  bool _review = true;
   String query = '';
   late JunkSort sort = rememberedSort(context, 'cleanup', JunkSort.size);
 
@@ -142,7 +142,7 @@ class _CleanupPageState extends State<CleanupPage> {
       for (final junk in chosen)
         if (junk.target.closeApp != null) junk.target.closeApp!,
     };
-    await runRemovalFlow(
+    final outcomes = await runRemovalFlow(
       context,
       title: title,
       items: [for (final junk in chosen) junk.item],
@@ -155,6 +155,7 @@ class _CleanupPageState extends State<CleanupPage> {
       ],
       execute: (override) => model.clean(override: override, only: chosen),
     );
+    if (outcomes != null && mounted) await model.scan(keepOutcomes: true);
   }
 
   void _toggleGroup(JunkGroup group) => setState(
@@ -178,6 +179,14 @@ class _CleanupPageState extends State<CleanupPage> {
                 'Temporary files and caches that apps rebuild by themselves.',
           ),
           ?widget.fullDiskAccess,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => widget.onNavigate(Section.developer),
+              icon: const Icon(Icons.code_rounded, size: 18),
+              label: const Text('Clean project dependencies'),
+            ),
+          ),
           _Summary(
             model: model,
             reviewing: _review,
@@ -186,6 +195,11 @@ class _CleanupPageState extends State<CleanupPage> {
           ),
           if (showList) ...[
             const SizedBox(height: CvSpace.lg),
+            const Text(
+              'Select a category or expand it to choose locations, then choose Clean selected.',
+              style: TextStyle(color: CvColors.muted),
+            ),
+            const SizedBox(height: CvSpace.sm),
             ListToolbar<JunkSort>(
               hint: 'Search locations',
               initialQuery: query,
@@ -311,6 +325,27 @@ class _Summary extends StatelessWidget {
         ),
         const SizedBox(height: CvSpace.md),
         const LinearProgressIndicator(),
+        const SizedBox(height: CvSpace.sm),
+        Text(
+          model.scanLocationsTotal == 0
+              ? 'Finding locations…'
+              : '${model.scanLocationsDone} of ${model.scanLocationsTotal} locations checked · '
+                    '${model.scanFilesInLocation} files checked in this location',
+          style: const TextStyle(color: CvColors.muted),
+        ),
+        const SizedBox(height: CvSpace.sm),
+        OutlinedButton(
+          onPressed: model.stoppingScan ? null : model.cancelScan,
+          child: Text(
+            model.stoppingScan
+                ? 'Stopping…'
+                : 'Stop and review checked locations',
+          ),
+        ),
+        if (found != null && found.isNotEmpty)
+          Text(
+            '${plural(found.length, 'location')} ready to review after stopping or finishing.',
+          ),
       ]);
     } else if (found == null) {
       children.addAll([
@@ -325,10 +360,15 @@ class _Summary extends StatelessWidget {
       ]);
     } else if (found.isEmpty) {
       children.addAll([
-        Text('Nothing to clean', style: theme.headlineSmall),
+        Text(
+          model.scanIncomplete ? 'Check stopped' : 'Nothing to clean',
+          style: theme.headlineSmall,
+        ),
         const SizedBox(height: CvSpace.xs),
-        const Text(
-          'No junk was found in the known locations.',
+        Text(
+          model.scanIncomplete
+              ? 'No completed locations had results. The check stopped early.'
+              : 'No junk was found in the known locations.',
           style: TextStyle(color: CvColors.muted),
         ),
         const SizedBox(height: CvSpace.md),
@@ -369,10 +409,24 @@ class _Summary extends StatelessWidget {
         ),
         const SizedBox(height: CvSpace.sm),
         const Text(
-          'Nothing is selected. You see every item before anything is removed.',
+          'Review the selected locations before anything is removed.',
           style: TextStyle(color: CvColors.muted, fontSize: 12),
         ),
       ]);
+    }
+    if (model.scanIncomplete &&
+        found != null &&
+        found.isNotEmpty &&
+        !model.scanning) {
+      children.add(
+        const Padding(
+          padding: EdgeInsets.only(top: CvSpace.md),
+          child: Callout(
+            'The check was incomplete. Only fully checked locations are shown.',
+            tone: CalloutTone.caution,
+          ),
+        ),
+      );
     }
     if (model.error != null) {
       children.add(

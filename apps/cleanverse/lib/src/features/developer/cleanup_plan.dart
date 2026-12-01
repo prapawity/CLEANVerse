@@ -12,6 +12,8 @@ class CleanupCandidate {
     required this.risk,
     this.projectMarker,
     this.locationSource,
+    this.modified,
+    this.fileIdentity,
   });
 
   final String path;
@@ -21,6 +23,8 @@ class CleanupCandidate {
   final CleanupRisk risk;
   final String? projectMarker;
   final String? locationSource;
+  final DateTime? modified;
+  final String? fileIdentity;
 }
 
 /// An in-memory snapshot for review. It cannot perform file operations.

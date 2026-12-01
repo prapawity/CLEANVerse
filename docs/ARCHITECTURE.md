@@ -43,8 +43,6 @@ Same model as GITVerse by PRAPAWITY's Tauri updater, implemented in Dart:
 
 Release: set secret `UPDATE_SIGNING_KEY` and variable `UPDATE_PUBLIC_KEY` (generate with `dart run tool/release/sign_manifest.dart keygen`; back up the private key), bump `version` in pubspec.yaml, push tag `vX.Y.Z`, review the draft release and publish. Not yet done: Windows Authenticode, Apple notarization, Linux AppImage packaging, delta updates.
 
-s layout does not exist yet.
-
 ## Data flow and contracts
 
 User action → view model → scan repository → capability-aware platform service → scoped enumeration → normalized results → UI. Scans must not block the UI, must expose truthful progress and cancellation, and report per-item failures. Android content URIs and PhotoKit identifiers are opaque handles, not paths. Revalidate permissions on each operation.
