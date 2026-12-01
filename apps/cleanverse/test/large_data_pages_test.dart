@@ -213,8 +213,6 @@ void main() {
       tester,
     ) async {
       await pumpCleanup(tester);
-      await tester.tap(find.text('Review all'));
-      await tester.pump();
       await tester.enterText(find.byType(TextField), 'location 42');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump();
@@ -223,14 +221,11 @@ void main() {
       expect(find.text('Junk location 41'), findsNothing);
     });
 
-    testWidgets('simple view first, groups collapsed, rows lazy', (
+    testWidgets('groups visible immediately, collapsed, and rows lazy', (
       tester,
     ) async {
       final model = await pumpCleanup(tester);
       expect(find.text('Clean safe junk…'), findsOneWidget);
-      expect(find.byType(Checkbox), findsNothing);
-      await tester.tap(find.text('Review all'));
-      await tester.pump();
       // Three collapsed group headers, nothing selected.
       expect(find.byType(Checkbox), findsNWidgets(3));
       expect(find.text('Nothing selected'), findsOneWidget);
@@ -244,6 +239,52 @@ void main() {
       // The selection bar stays pinned while scrolling.
       expect(find.text('Nothing selected'), findsOneWidget);
       expect(model.selected, isEmpty);
+    });
+
+    testWidgets('caution-only results can be selected and reviewed', (
+      tester,
+    ) async {
+      final model = CleanupViewModel(loader: () async => const []);
+      addTearDown(model.dispose);
+      model.found = [
+        const MeasuredJunk(
+          JunkTarget(
+            group: JunkGroup.developer,
+            label: 'Developer cache',
+            path: '/tmp/fixture/cache',
+            note: 'Review',
+            risk: JunkRisk.caution,
+          ),
+          1024,
+        ),
+      ];
+      await pumpPage(tester, CleanupPage(model: model, onNavigate: (_) {}));
+      expect(model.selected, isEmpty);
+      await tester.tap(find.bySemanticsLabel('Select all Developer caches'));
+      await tester.pump();
+      expect(model.selected, hasLength(1));
+      await tester.tap(find.text('Clean selected…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clean selected junk'), findsOneWidget);
+      expect(find.textContaining('Developer cache ·'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('user can stop a pending check', (tester) async {
+      final pending = Completer<List<JunkTarget>>();
+      final model = CleanupViewModel(loader: () => pending.future);
+      addTearDown(model.dispose);
+      await pumpPage(tester, CleanupPage(model: model, onNavigate: (_) {}));
+      await tester.pump();
+      expect(find.text('Stop and review checked locations'), findsOneWidget);
+      await tester.tap(find.text('Stop and review checked locations'));
+      await tester.pump();
+      expect(find.text('Stopping…'), findsOneWidget);
+      pending.complete([]);
+      await tester.pumpAndSettle();
+      expect(model.scanIncomplete, isTrue);
+      expect(find.textContaining('check stopped early'), findsOneWidget);
     });
 
     testWidgets('Clean safe junk lists exactly the Safe items', (tester) async {
@@ -265,8 +306,6 @@ void main() {
     ]) {
       testWidgets('no overflow at $size, text $scale', (tester) async {
         await pumpCleanup(tester, size: size, textScale: scale);
-        await tester.tap(find.text('Review all'));
-        await tester.pump();
         for (final g in JunkGroup.values) {
           await scrollTo(tester, find.textContaining(g.title));
           await tester.tap(find.textContaining(g.title));

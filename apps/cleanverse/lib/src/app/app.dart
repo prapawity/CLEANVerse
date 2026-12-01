@@ -343,12 +343,12 @@ List<(String?, List<Section>)> get _navGroups => [
     null,
     [
       Section.home,
+      Section.developer,
       Section.cleanup,
       Section.storage,
       if (Platform.isMacOS) Section.apps,
     ],
   ),
-  ('Pro tools', [Section.developer]),
 ];
 
 List<Section> get _navSections => [

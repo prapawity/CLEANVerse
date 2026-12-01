@@ -56,7 +56,7 @@ class HomePage extends StatelessWidget {
   }
 
   Future<void> _chooseFolder() =>
-      Future.wait([model.start(), if (!cleanup.busy) cleanup.scan()]);
+      Future.wait([model.startDeveloper(), if (!cleanup.busy) cleanup.scan()]);
 
   Future<void> _scanAgain() =>
       Future.wait([model.rescan(), if (!cleanup.busy) cleanup.scan()]);
@@ -189,7 +189,7 @@ class HomePage extends StatelessWidget {
           title: 'Developer storage',
           detail:
               '${plural(result.devFolders.length, 'folder')} such as '
-              'dependencies and build caches. Check them before removing.',
+              'dependencies and build caches. Logical sizes can overlap; review before cleaning.',
           action: 'Review',
           target: Section.developer,
         ),

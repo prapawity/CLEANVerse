@@ -189,6 +189,7 @@ class DevFolder {
     this.logicalBytes = 0,
     this.projectMarker,
     this.modified,
+    this.fileIdentity,
     this.locationSource,
     this.risk = CleanupRisk.review,
   });
@@ -198,8 +199,45 @@ class DevFolder {
   final int logicalBytes;
   final String? projectMarker;
   final DateTime? modified;
+  final String? fileIdentity;
   final String? locationSource;
   final CleanupRisk risk;
+
+  bool get cleanupEligible =>
+      projectMarker != null && modified != null && fileIdentity != null;
+}
+
+/// The experimental project Trash flow is limited to the macOS home volume.
+/// Other volumes and operating systems need separate recovery validation.
+Future<String?> developerFolderIdentity(String path) async {
+  final home = Platform.environment['HOME'];
+  if (!Platform.isMacOS || home == null || home.isEmpty) return null;
+  Future<String?> identity(String location) async {
+    final result = await Process.run('stat', [
+      '-f',
+      '%d:%i',
+      location,
+    ]).timeout(const Duration(seconds: 3));
+    final value = '${result.stdout}'.trim();
+    return result.exitCode == 0 && RegExp(r'^\d+:\d+$').hasMatch(value)
+        ? value
+        : null;
+  }
+
+  try {
+    final target = await identity(path);
+    final homeIdentity = await identity(home);
+    if (target == null ||
+        homeIdentity == null ||
+        target.split(':').first != homeIdentity.split(':').first) {
+      return null;
+    }
+    return target;
+  } on ProcessException {
+    return null;
+  } on TimeoutException {
+    return null;
+  }
 }
 
 /// Candidates only; a tool's config file or command-line flags may override these paths.
@@ -810,6 +848,9 @@ class LocalFolderScanner implements FolderScanner {
           candidate.note,
           projectMarker: candidate.projectMarker,
           modified: info.modified,
+          fileIdentity: candidate.projectMarker == null
+              ? null
+              : await developerFolderIdentity(candidate.path),
           locationSource: candidate.locationSource,
           risk: candidate.risk,
         ),
@@ -854,6 +895,7 @@ class LocalFolderScanner implements FolderScanner {
             logicalBytes: folderBytes[folder.path]!,
             projectMarker: folder.projectMarker,
             modified: folder.modified,
+            fileIdentity: folder.fileIdentity,
             locationSource: folder.locationSource,
             risk: folder.risk,
           ),
@@ -1155,6 +1197,8 @@ class FolderScanViewModel extends ChangeNotifier {
             risk: folder.risk,
             projectMarker: folder.projectMarker,
             locationSource: folder.locationSource,
+            modified: folder.modified,
+            fileIdentity: folder.fileIdentity,
           ),
         )
         .toList();
@@ -1165,17 +1209,39 @@ class FolderScanViewModel extends ChangeNotifier {
     );
   }
 
-  void selectCleanupCandidate(String path, bool selected) {
-    if (busy ||
-        result == null ||
-        !result!.devFolders.any((folder) => folder.path == path)) {
-      return;
-    }
+  bool canSelectCleanupCandidate(DevFolder folder) {
+    final scope = root;
+    if (!folder.cleanupEligible || scope == null) return false;
+    return p.isWithin(
+      p.normalize(p.absolute(scope)),
+      p.normalize(p.absolute(folder.path)),
+    );
+  }
+
+  void selectCleanupCandidate(String path, bool selected) =>
+      selectCleanupCandidates([path], selected);
+
+  /// Explicit selections are limited to eligible candidates from this scan.
+  void selectCleanupCandidates(Iterable<String> paths, bool selected) {
+    final scan = result;
+    if (busy || scan == null) return;
+    final eligible = {
+      for (final folder in scan.devFolders)
+        if (canSelectCleanupCandidate(folder)) folder.path,
+    };
+    final matching = paths.where(eligible.contains).toSet();
+    final previousCount = _selectedCleanupPaths.length;
     if (selected) {
-      _selectedCleanupPaths.add(path);
+      _selectedCleanupPaths.addAll(matching);
     } else {
-      _selectedCleanupPaths.remove(path);
+      _selectedCleanupPaths.removeAll(matching);
     }
+    if (_selectedCleanupPaths.length != previousCount) notifyListeners();
+  }
+
+  void clearCleanupSelection() {
+    if (busy || _selectedCleanupPaths.isEmpty) return;
+    _selectedCleanupPaths.clear();
     notifyListeners();
   }
 
@@ -1238,6 +1304,14 @@ class FolderScanViewModel extends ChangeNotifier {
 
   /// Asks for a folder, then scans it.
   Future<void> start() => _start(pickFolder);
+
+  /// Select a project root and include developer artifacts in the scan.
+  Future<void> startDeveloper() async {
+    if (busy) return;
+    findDevFolders = true;
+    findDuplicates = false;
+    await _start(pickFolder);
+  }
 
   Future<void> _start(Future<String?> Function() choose) async {
     if (busy) return;

@@ -248,24 +248,30 @@ class LinuxTrash implements TrashBackend {
 Future<int> measureBytes(
   String path, {
   Set<String> skipNames = const {},
+  bool Function()? cancelled,
+  void Function(int files)? onProgress,
 }) async {
   var total = 0;
+  var files = 0;
   try {
     final type = await FileSystemEntity.type(path, followLinks: false);
     if (type == FileSystemEntityType.file) return (await File(path).length());
     if (type != FileSystemEntityType.directory) return 0;
     final pending = <Directory>[Directory(path)];
     var top = true;
-    while (pending.isNotEmpty) {
+    while (pending.isNotEmpty && !(cancelled?.call() ?? false)) {
       final dir = pending.removeLast();
       try {
         await for (final entity in dir.list(followLinks: false)) {
+          if (cancelled?.call() ?? false) return total;
           if (top && skipNames.contains(p.basename(entity.path))) continue;
           if (entity is Directory) {
             pending.add(entity);
           } else if (entity is File) {
             try {
               total += await entity.length();
+              files++;
+              if (files % 128 == 0) onProgress?.call(files);
             } on FileSystemException {
               // Locked or vanished: not counted.
             }
@@ -460,7 +466,9 @@ Future<RemovalOutcome> _removeOne(
   if (mode == RemovalMode.trash) {
     final results = await backend.moveToTrash(targets);
     for (final target in targets) {
-      final error = results[target];
+      final error = results.containsKey(target)
+          ? results[target]
+          : 'Trash did not report a result.';
       if (error != null) {
         failures++;
         lastError = error;

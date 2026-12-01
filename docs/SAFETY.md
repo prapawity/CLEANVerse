@@ -1,6 +1,6 @@
 # Safety and privacy requirements
 
-These are design requirements, not a claim the current prototype satisfies them. File deletion is outside the first Flutter slice.
+These are design requirements, not a claim the current prototype satisfies them. The first Flutter scan slice was read-only; experimental desktop removal code now exists and has not passed all release gates. The 2026-11-30 Developer project flow uses Trash only and is documented in `DEVELOPER_STORAGE.md`; legacy cleanup paths have separate modes described below.
 
 ## Scanning
 

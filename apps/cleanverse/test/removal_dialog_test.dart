@@ -50,4 +50,43 @@ void main() {
     expect(find.text('Item 499 · 1.0 KiB'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'Trash outcomes show observed bytes without promising space freed',
+    (tester) async {
+      const item = RemovalItem(
+        path: '/tmp/project/node_modules',
+        label: 'project · dependencies',
+        bytes: 1024,
+        recommended: RemovalMode.trash,
+        allowedRoot: '/tmp/project',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showRemovalResults(context, [
+                const RemovalOutcome(
+                  item,
+                  RemovalStatus.movedToTrash,
+                  RemovalMode.trash,
+                ),
+              ]),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('item moved to'), findsOneWidget);
+      expect(
+        find.textContaining('not a measurement of space freed'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('0 B logical bytes removed permanently'),
+        findsNothing,
+      );
+    },
+  );
 }
