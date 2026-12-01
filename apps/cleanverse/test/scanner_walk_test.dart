@@ -66,7 +66,7 @@ void main() {
     );
     final sizes = {
       for (final d in r.devFolders)
-        p.relative(d.path, from: root.path): d.logicalBytes,
+        p.split(p.relative(d.path, from: root.path)).join('/'): d.logicalBytes,
     };
     expect(sizes['proj/node_modules'], 10 + 1 + 20);
     expect(sizes['proj/node_modules/inner/node_modules'], 20);
